@@ -1,0 +1,5 @@
+fastmcp==4.2.6
+mcp==2.3.0
+pydantic==2.14.4
+httpx==0.29.0
+playwright==1.65.3

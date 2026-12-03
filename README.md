@@ -4,52 +4,23 @@
 
 ## 如何使用
 
-准备 Windows、Python 3.12 或更新版本、Microsoft Edge，以及能在 Training Camp 查看运动记录的本人华为帐号。
+需要 Windows x64、Microsoft Edge、Codex 桌面版，以及能在 Training Camp 查看运动记录的本人华为帐号。首次安装需要联网下载运行环境。
 
-### 1. 下载并安装
+1. 从 [v1.0 Release](https://github.com/nbjoe/Huawei_Exercise/releases/tag/v1.0) 下载 `Huawei_Exercise-v1.0-windows-x64.zip`，解压并双击 `Install.cmd`。安装器会准备 Python 和依赖，并在本机 Codex 注册 `huawei-exercise`。
+2. 首次连接时，在打开的 Edge 窗口进入 [华为 Training Camp](https://health.cloud.huawei.com/TrainingCamp#/dashboard)，完成本人帐号验证，打开「运动记录」。列表加载后回到安装窗口按 Enter。
+3. 重启 Codex，在对话输入框输入 `/mcp`，确认 `huawei-exercise` 已连接。会话过期时可从解压目录双击 `SignIn.cmd` 重新登录。
 
-在 GitHub 仓库首页选择 **Code → Download ZIP**，解压后进入包含 `requirements.txt` 的文件夹。在这个文件夹打开 PowerShell，执行以下命令。
+### 通过 Codex 对话安装
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
+把 ZIP 拖进本机 Codex 对话后，发送「请解压这个 ZIP，并运行 `Install.cmd --no-pause --no-login` 安装 Huawei Exercise MCP」。按 Codex 提示批准本机安装操作。注册完成后，可以双击 `SignIn.cmd` 首次登录，再重启 Codex。 [Codex 本地 MCP 配置文档](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
 
-### 2. 登录华为 Training Camp
-
-在同一个 PowerShell 窗口运行登录脚本。
-
-```powershell
-.\.venv\Scripts\python.exe -m scripts.auth_login
-```
-
-1. 在脚本打开的 Edge 窗口进入 [华为 Training Camp](https://health.cloud.huawei.com/TrainingCamp#/dashboard)，用本人帐号完成登录和验证。
-2. 打开「运动记录」，等列表加载出来。
-3. 回到 PowerShell 按 **Enter**。看到「本轮通过」后，登录状态已加密保存到当前 Windows 用户目录。
-
-### 3. 在 Codex 里添加 MCP
-
-在 Codex 桌面版打开 **设置 → MCP 服务器 → 添加服务器**，选择 **STDIO**。服务器名可以填 `huawei-exercise`。启动命令使用解压目录下 `.venv\Scripts\python.exe` 的完整路径，参数填 `-m src.huawei_health_mcp.server`，工作目录设为解压后的项目目录。[Codex MCP 配置文档](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
-
-如果界面里没有工作目录字段，可以在 `%USERPROFILE%\.codex\config.toml` 中添加下面的配置。把两处 `D:\Projects\Huawei_Exercise` 换成自己的项目目录，然后保存并重启 Codex。
-
-```toml
-[mcp_servers.huawei-exercise]
-command = 'D:\Projects\Huawei_Exercise\.venv\Scripts\python.exe'
-args = ["-m", "src.huawei_health_mcp.server"]
-cwd = 'D:\Projects\Huawei_Exercise'
-tool_timeout_sec = 300
-```
-
-### 4. 在对话中查数据
-
-重启后，在 Codex 的对话输入框输入 `/mcp`，确认 `huawei-exercise` 出现在已连接的服务器列表里。
+### 在对话中查数据
 
 - 「用 Huawei Exercise MCP 列出我最近 5 次运动的日期、距离和时长。」
 - 「获取我最近一次跑步的完整逐点数据，帮我看后半程的心率和配速变化。」
 - 「列出我过去 7 天的睡眠记录和每天的睡眠时长。」
 
-如果取数时提示会话过期或 HTTP 401，重新执行第 2 步，再回到 Codex 重试。
+如果取数时提示会话过期或 HTTP 401，运行 `SignIn.cmd` 并回到 Codex 重试。
 
 ## 当前状态
 
@@ -68,10 +39,13 @@ MCP 服务基于 [yinxu-xiong / huawei-training-camp-mcp-connector](https://gith
 
 ## 试跑与开发验证
 
-在仓库根目录运行以下命令。第一条检查服务启动和工具注册。完成网页登录后，可以用第二条验证单次训练的完整逐点响应，用第三条按自然月检查活动列表与续跑。月度命令中的日期是最后一个要查询的完整月份。
+从源码验证时，在仓库根目录使用 Python 3.12 创建独立环境。完成网页登录后，可以验证单次训练的完整逐点响应，或按自然月检查活动列表与续跑。月度命令中的日期是最后一个要查询的完整月份。
 
 ```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m scripts.mcp_smoke
+.\.venv\Scripts\python.exe -m scripts.auth_login
 .\.venv\Scripts\python.exe -m scripts.mcp_smoke --wide-full
 .\.venv\Scripts\python.exe -m scripts.monthly_probe --last-month 2026-11 --windows 12
 ```
