@@ -4,9 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import os
+from dataclasses import replace
+from typing import TYPE_CHECKING
 
-from .browser_session import capture_from_context, profile_path
+from .browser_session import (
+    capture_from_context,
+    profile_path,
+    recovery_url,
+    restore_browser_cookies,
+)
 from .credential_store import CredentialStore, StoredCredentials
+
+if TYPE_CHECKING:
+    from playwright.async_api import Cookie
 
 _ENV_TO_HEADER = {
     "HTC_AUTHORIZATION": "Authorization",
@@ -35,12 +45,12 @@ class BrowserSessionProvider:
         self.timeout_seconds = timeout_seconds
 
     def refresh(self, start_url: str | None) -> StoredCredentials | None:
-        """Reopen the isolated Edge profile at the last known app route and listen."""
-        if not start_url:
-            return None
-        return asyncio.run(self._capture(start_url))
+        """Reopen the isolated Edge profile and recover missing Huawei cookies."""
+        stored = self.store.load()
+        cookies = stored.browser_cookies if stored else ()
+        return asyncio.run(self._capture(recovery_url(start_url), cookies))
 
-    async def _capture(self, start_url: str) -> StoredCredentials | None:
+    async def _capture(self, start_url: str, cookies: tuple[Cookie, ...]) -> StoredCredentials | None:
         from playwright.async_api import async_playwright
 
         profile = profile_path()
@@ -50,12 +60,13 @@ class BrowserSessionProvider:
                 user_data_dir=str(profile), headless=False, channel="msedge"
             )
             try:
-                headers, page_url = await capture_from_context(
+                await restore_browser_cookies(context, cookies)
+                captured = await capture_from_context(
                     context,
                     timeout_seconds=self.timeout_seconds,
                     start_url=start_url,
                 )
-                return StoredCredentials(headers=headers, page_url=page_url or start_url)
+                return replace(captured, page_url=captured.page_url or start_url)
             except asyncio.TimeoutError:
                 return None
             finally:

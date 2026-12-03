@@ -3,12 +3,12 @@ from pathlib import Path
 
 import pytest
 
-from scripts.install_mcp import updated_config, write_config
+from scripts.install_mcp import VERSION, updated_config, write_config
 
 
 def test_installer_adds_configuration_and_keeps_other_servers():
     original = '[mcp_servers.other]\ncommand = "other.exe"\n'
-    destination = Path(r"C:\Test Files\用户\HuaweiExerciseMCP\v1.0")
+    destination = Path(r"C:\Test Files\用户\HuaweiExerciseMCP") / VERSION
 
     updated = updated_config(original, destination)
     servers = tomllib.loads(updated)["mcp_servers"]

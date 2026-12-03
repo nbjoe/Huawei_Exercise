@@ -6,9 +6,12 @@ import ctypes
 import json
 import os
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from playwright.async_api import Cookie
 
 
 class CredentialStoreError(RuntimeError):
@@ -17,8 +20,9 @@ class CredentialStoreError(RuntimeError):
 
 @dataclass(frozen=True)
 class StoredCredentials:
-    headers: dict[str, str]
+    headers: dict[str, str] = field(repr=False)
     page_url: str | None = None
+    browser_cookies: tuple[Cookie, ...] = field(default=(), repr=False)
 
 
 class CredentialStore:
@@ -44,7 +48,11 @@ class CredentialStore:
         ):
             raise CredentialStoreError("Credential header set is invalid.")
         payload = json.dumps(
-            {"headers": credentials.headers, "page_url": credentials.page_url},
+            {
+                "headers": credentials.headers,
+                "page_url": credentials.page_url,
+                "browser_cookies": credentials.browser_cookies,
+            },
             ensure_ascii=False,
             separators=(",", ":"),
         ).encode("utf-8")
@@ -79,6 +87,7 @@ class CredentialStore:
             payload = json.loads(_dpapi_unprotect(encrypted).decode("utf-8"))
             headers = payload["headers"]
             page_url = payload.get("page_url")
+            browser_cookies = payload.get("browser_cookies", [])
             if not isinstance(headers, dict) or not all(
                 isinstance(key, str) and isinstance(value, str)
                 for key, value in headers.items()
@@ -88,7 +97,11 @@ class CredentialStore:
                 raise ValueError("invalid page URL")
             if not headers.get("Authorization") or not headers.get("x-client-id"):
                 raise ValueError("missing required headers")
-            return StoredCredentials(headers=dict(headers), page_url=page_url)
+            if not isinstance(browser_cookies, list) or not all(
+                isinstance(cookie, dict) for cookie in browser_cookies
+            ):
+                raise ValueError("invalid browser cookie list")
+            return StoredCredentials(headers, page_url, tuple(browser_cookies))
         except Exception as exc:
             raise CredentialStoreError(
                 "Encrypted credentials are invalid or unavailable to this Windows user."

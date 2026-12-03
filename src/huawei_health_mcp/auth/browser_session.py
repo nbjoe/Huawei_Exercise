@@ -1,19 +1,25 @@
-"""Stage-1 feasibility probe for a user-operated persistent Huawei browser session.
-
-This module deliberately does not expose or persist request headers. It only
-reports whether a successful activity query carried the two header names that
-the existing connector requires.
-"""
+"""Capture and restore credentials in the dedicated Training Camp Edge profile."""
 
 from __future__ import annotations
 
 import asyncio
 import os
+import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from .credential_store import StoredCredentials
+
+if TYPE_CHECKING:
+    from playwright.async_api import BrowserContext, Cookie
+
+_CAMP_HOST = "health.cloud.huawei.com"
+_CAMP_PAGE = f"https://{_CAMP_HOST}/TrainingCamp"
+TRAINING_CAMP_URL = f"{_CAMP_PAGE}#/dashboard"
 _TARGET_HOST = "hihealthbase-drcn.things.dbankcloud.cn"
 _TARGET_PATH = "/healthrunninggroup/v1/activityRecord:query"
+_COOKIE_URLS = [_CAMP_PAGE, f"https://{_TARGET_HOST}{_TARGET_PATH}"]
 _REQUIRED_HEADERS = {"authorization", "x-client-id"}
 _CAPTURED_HEADERS = _REQUIRED_HEADERS | {"cookie", "x-version"}
 
@@ -73,8 +79,46 @@ def profile_path() -> Path:
     return Path(base) / "HuaweiTrainingCampMCP" / "browser-profile"
 
 
-async def capture_from_context(context, *, timeout_seconds: float, start_url: str | None = None):
-    """Capture one credential-bearing 200 request without exposing its values."""
+def recovery_url(page_url: str | None) -> str:
+    if page_url:
+        safe_url = safe_page_url(page_url)
+        if safe_url and safe_url.startswith(f"{_CAMP_PAGE}/"):
+            return safe_url
+    return TRAINING_CAMP_URL
+
+
+def _cookie_key(cookie: Cookie) -> tuple[str, str, str, str | None]:
+    return cookie["name"], cookie["domain"], cookie["path"], cookie.get("partitionKey")
+
+
+def _in_scope(cookie: Cookie) -> bool:
+    domain = cookie["domain"]
+    return any(
+        host == domain or (domain.startswith(".") and host.endswith(domain))
+        for host in (_CAMP_HOST, _TARGET_HOST)
+    )
+
+
+async def restore_browser_cookies(context: BrowserContext, cookies: tuple[Cookie, ...]) -> None:
+    """Restore missing cookies and prefer the current Edge profile on a conflict."""
+    if not cookies:
+        return
+    existing = {_cookie_key(cookie) for cookie in await context.cookies(_COOKIE_URLS)}
+    now = time.time()
+    missing = [
+        cookie for cookie in cookies
+        if _in_scope(cookie)
+        and (cookie["expires"] == -1 or cookie["expires"] > now)
+        and _cookie_key(cookie) not in existing
+    ]
+    if missing:
+        await context.add_cookies(missing)
+
+
+async def capture_from_context(
+    context: BrowserContext, *, timeout_seconds: float, start_url: str | None = None
+) -> StoredCredentials:
+    """Collect a successful activity request and cookies scoped to its Huawei services."""
     page = context.pages[0] if context.pages else await context.new_page()
     loop = asyncio.get_running_loop()
     result = loop.create_future()
@@ -87,7 +131,7 @@ async def capture_from_context(context, *, timeout_seconds: float, start_url: st
             request = response.request
             headers = await request.all_headers()
             auth_headers = extract_auth_headers(headers)
-            if auth_headers:
+            if auth_headers and not result.done():
                 try:
                     page_url = safe_page_url(request.frame.url)
                 except Exception:
@@ -104,14 +148,17 @@ async def capture_from_context(context, *, timeout_seconds: float, start_url: st
         task.add_done_callback(pending.discard)
 
     context.on("response", on_response)
-    if start_url:
-        try:
-            await page.goto(start_url, wait_until="domcontentloaded")
-        except Exception:
-            # The request listener remains active; a user may navigate manually.
-            pass
     try:
-        return await asyncio.wait_for(result, timeout=timeout_seconds)
+        if start_url:
+            try:
+                await page.goto(start_url, wait_until="domcontentloaded")
+            except Exception:
+                # The request listener remains active; a user may navigate manually.
+                pass
+        headers, page_url = await asyncio.wait_for(result, timeout=timeout_seconds)
+        cookies = tuple(cookie for cookie in await context.cookies(_COOKIE_URLS) if _in_scope(cookie))
+        return StoredCredentials(headers=headers, page_url=page_url, browser_cookies=cookies)
     finally:
+        context.remove_listener("response", on_response)
         if pending:
             await asyncio.gather(*tuple(pending), return_exceptions=True)
