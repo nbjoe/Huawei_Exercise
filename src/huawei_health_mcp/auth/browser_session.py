@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from .credential_store import StoredCredentials
 
 if TYPE_CHECKING:
-    from playwright.async_api import BrowserContext, Cookie
+    from playwright.async_api import BrowserContext, Cookie, Page
 
 _CAMP_HOST = "health.cloud.huawei.com"
 _CAMP_PAGE = f"https://{_CAMP_HOST}/TrainingCamp"
@@ -31,6 +31,9 @@ def is_target_request(url: str) -> bool:
         return (
             parsed.scheme == "https"
             and parsed.hostname == _TARGET_HOST
+            and parsed.port in (None, 443)
+            and parsed.username is None
+            and parsed.password is None
             and parsed.path == _TARGET_PATH
         )
     except (TypeError, ValueError):
@@ -99,10 +102,10 @@ def _in_scope(cookie: Cookie) -> bool:
     )
 
 
-async def restore_browser_cookies(context: BrowserContext, cookies: tuple[Cookie, ...]) -> None:
+async def restore_browser_cookies(context: BrowserContext, cookies: tuple[Cookie, ...]) -> int:
     """Restore missing cookies and prefer the current Edge profile on a conflict."""
     if not cookies:
-        return
+        return 0
     existing = {_cookie_key(cookie) for cookie in await context.cookies(_COOKIE_URLS)}
     now = time.time()
     missing = [
@@ -113,6 +116,21 @@ async def restore_browser_cookies(context: BrowserContext, cookies: tuple[Cookie
     ]
     if missing:
         await context.add_cookies(missing)
+    return len(missing)
+
+
+async def _open_activity_records(page: Page, start_url: str, result: asyncio.Future) -> None:
+    from playwright.async_api import Error as PlaywrightError
+
+    try:
+        await page.goto(start_url, wait_until="domcontentloaded", timeout=20_000)
+        # If Huawei is showing a verification page, leave it to the user.
+        base = safe_page_url(page.url)
+        if not result.done() and base and (base == _CAMP_PAGE or base.startswith(f"{_CAMP_PAGE}/")):
+            await page.get_by_text("运动记录", exact=True).first.click(timeout=8_000)
+    except PlaywrightError:
+        # The response listener stays active while the user navigates manually.
+        pass
 
 
 async def capture_from_context(
@@ -148,17 +166,15 @@ async def capture_from_context(
         task.add_done_callback(pending.discard)
 
     context.on("response", on_response)
+    navigation = asyncio.create_task(_open_activity_records(page, start_url, result)) if start_url else None
     try:
-        if start_url:
-            try:
-                await page.goto(start_url, wait_until="domcontentloaded")
-            except Exception:
-                # The request listener remains active; a user may navigate manually.
-                pass
         headers, page_url = await asyncio.wait_for(result, timeout=timeout_seconds)
         cookies = tuple(cookie for cookie in await context.cookies(_COOKIE_URLS) if _in_scope(cookie))
         return StoredCredentials(headers=headers, page_url=page_url, browser_cookies=cookies)
     finally:
         context.remove_listener("response", on_response)
+        if navigation:
+            navigation.cancel()
+            await asyncio.gather(navigation, return_exceptions=True)
         if pending:
             await asyncio.gather(*tuple(pending), return_exceptions=True)

@@ -10,7 +10,7 @@ class RotatingAuth:
         self.recover_calls = 0
         self.expired_calls = 0
 
-    def get_headers(self):
+    def get_headers(self, *, url):
         return {"Authorization": self.current, "x-client-id": "synthetic-client"}
 
     def mark_expired(self):

@@ -105,7 +105,7 @@ class HTCClient:
         if self._auth_manager is None:
             return self._client.request(method, url, **kwargs)
         try:
-            headers = self._auth_manager.get_headers()
+            headers = self._auth_manager.get_headers(url=url)
         except Exception as exc:
             raise HTCClientError(str(exc)) from exc
         response = self._client.request(method, url, headers=headers, **kwargs)
@@ -113,7 +113,7 @@ class HTCClient:
             self._auth_manager.mark_expired()
             if self._auth_manager.recover():
                 try:
-                    headers = self._auth_manager.get_headers()
+                    headers = self._auth_manager.get_headers(url=url)
                     response = self._client.request(method, url, headers=headers, **kwargs)
                 except Exception as exc:
                     raise HTCClientError("Credential recovery failed; reauthentication is required.") from exc

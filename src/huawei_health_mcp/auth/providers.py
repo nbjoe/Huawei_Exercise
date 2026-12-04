@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -17,6 +18,8 @@ from .credential_store import CredentialStore, StoredCredentials
 
 if TYPE_CHECKING:
     from playwright.async_api import Cookie
+
+_LOGGER = logging.getLogger(__name__)
 
 _ENV_TO_HEADER = {
     "HTC_AUTHORIZATION": "Authorization",
@@ -60,14 +63,17 @@ class BrowserSessionProvider:
                 user_data_dir=str(profile), headless=False, channel="msedge"
             )
             try:
-                await restore_browser_cookies(context, cookies)
+                restored = await restore_browser_cookies(context, cookies)
+                _LOGGER.info("Training Camp recovery checked %d saved cookies and restored %d", len(cookies), restored)
                 captured = await capture_from_context(
                     context,
                     timeout_seconds=self.timeout_seconds,
                     start_url=start_url,
                 )
+                _LOGGER.info("Training Camp recovery captured a successful activity request")
                 return replace(captured, page_url=captured.page_url or start_url)
             except asyncio.TimeoutError:
+                _LOGGER.info("Training Camp recovery timed out waiting for a successful activity request")
                 return None
             finally:
                 await context.close()

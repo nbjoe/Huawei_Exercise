@@ -1,5 +1,8 @@
+import httpx
+
 from src.huawei_health_mcp.auth.auth_manager import AuthManager, AuthStatus
 from src.huawei_health_mcp.auth.credential_store import StoredCredentials
+from src.huawei_health_mcp.client import ACTIVITY_RECORD_QUERY_URL, HEALTH_RECORDS_URL, HTCClient
 
 
 class MemoryStore:
@@ -76,3 +79,26 @@ def test_no_credentials_requires_manual_authentication():
     else:
         raise AssertionError("Expected missing-credentials error")
     assert manager.status == AuthStatus.REAUTH_REQUIRED
+
+
+def test_client_replays_captured_cookie_on_activity_endpoint_and_scopes_retry():
+    old = StoredCredentials({"Authorization": "Bearer old", "x-client-id": "id", "Cookie": "old=1"})
+    fresh = StoredCredentials({"Authorization": "Bearer new", "x-client-id": "id", "Cookie": "fresh=1"})
+    store = MemoryStore(old)
+    manager = AuthManager(store, browser_provider=FakeBrowser(fresh), environment_provider=FakeEnvironment())
+    sent = []
+
+    def handler(request):
+        sent.append((str(request.url).split("?", 1)[0], request.headers.get("cookie")))
+        if request.headers["authorization"] == "Bearer old":
+            return httpx.Response(401)
+        return httpx.Response(200, json={})
+
+    with HTCClient(auth_manager=manager, client=httpx.Client(transport=httpx.MockTransport(handler))) as client:
+        client.query_activity_records("1", "2")
+        client.query_sleep_records(1, 2, "test", "test")
+
+    assert sent == [(ACTIVITY_RECORD_QUERY_URL, "old=1"), (ACTIVITY_RECORD_QUERY_URL, "fresh=1"),
+                    (HEALTH_RECORDS_URL, None)]
+    assert "Cookie" not in manager.get_headers(url="https://example.test/healthrunninggroup/v1/activityRecord:query")
+    assert store.load().headers["Cookie"] == "fresh=1"

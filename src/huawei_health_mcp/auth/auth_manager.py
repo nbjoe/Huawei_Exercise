@@ -5,6 +5,7 @@ from __future__ import annotations
 from enum import Enum
 from threading import Lock
 
+from .browser_session import is_target_request
 from .credential_store import CredentialStore, CredentialStoreError, StoredCredentials
 from .providers import BrowserSessionProvider, EnvironmentProvider
 
@@ -36,14 +37,19 @@ class AuthManager:
         self.status = AuthStatus.VALID
         self._lock = Lock()
 
-    def get_headers(self) -> dict[str, str]:
+    def get_headers(self, *, url: str | None = None) -> dict[str, str]:
         try:
             stored = self.store.load()
         except CredentialStoreError:
             stored = None
         if stored and _has_required_headers(stored.headers):
             self.status = AuthStatus.VALID
-            return dict(stored.headers)
+            headers = dict(stored.headers)
+            if url is not None and not is_target_request(url):
+                # The raw Cookie header has no domain, path or expiry metadata.
+                # Replay it only at the HTTPS endpoint it was captured from.
+                headers.pop("Cookie", None)
+            return headers
         env_headers = self.environment_provider.get_headers()
         if _has_required_headers(env_headers):
             self.status = AuthStatus.VALID

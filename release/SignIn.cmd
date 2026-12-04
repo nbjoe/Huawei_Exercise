@@ -1,6 +1,6 @@
 @echo off
 setlocal DisableDelayedExpansion
-set "APP_DIR=%LOCALAPPDATA%\HuaweiExerciseMCP\v1.1"
+set "APP_DIR=%LOCALAPPDATA%\HuaweiExerciseMCP\v1.2"
 set "PYTHONUTF8=1"
 if not exist "%APP_DIR%\.venv\Scripts\python.exe" (
   echo Run Install.cmd before signing in.

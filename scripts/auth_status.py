@@ -17,6 +17,7 @@ def main() -> int:
     print("DPAPI_STATUS=VALID (decryptable; no network request made)")
     print(f"RECOVERY_ROUTE={'available' if credentials.page_url else 'unavailable'}")
     print(f"SAVED_BROWSER_COOKIES={len(credentials.browser_cookies)}")
+    print(f"SAVED_ACTIVITY_REQUEST_COOKIE={'yes' if credentials.headers.get('Cookie') else 'no'}")
     return 0
 
 

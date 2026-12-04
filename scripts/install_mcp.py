@@ -12,7 +12,7 @@ import tomllib
 from pathlib import Path
 
 
-VERSION = "v1.1"
+VERSION = "v1.2"
 ROOT = Path(__file__).resolve().parents[1]
 SERVER = "huawei-exercise"
 BEGIN = "# BEGIN Huawei Exercise MCP installer"

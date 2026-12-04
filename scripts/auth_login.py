@@ -15,8 +15,9 @@ from src.huawei_health_mcp.auth.browser_session import (
     TRAINING_CAMP_URL,
     capture_from_context,
     profile_path,
+    restore_browser_cookies,
 )
-from src.huawei_health_mcp.auth.credential_store import CredentialStore
+from src.huawei_health_mcp.auth.credential_store import CredentialStore, CredentialStoreError
 
 _PHASE = "initialization"
 
@@ -26,6 +27,11 @@ async def run(round_number: int) -> int:
     _PHASE = "prepare profile"
     profile = profile_path()
     profile.mkdir(parents=True, exist_ok=True)
+    store = CredentialStore()
+    try:
+        saved = store.load()
+    except CredentialStoreError:
+        saved = None
     captured = None
 
     async with async_playwright() as playwright:
@@ -39,8 +45,12 @@ async def run(round_number: int) -> int:
             channel="msedge",
         )
         try:
+            _PHASE = "restore saved browser cookies"
+            if saved and saved.browser_cookies:
+                restored = await restore_browser_cookies(context, saved.browser_cookies)
+                print(f"已检查 {len(saved.browser_cookies)} 项本地 Cookie，向专用 Edge 补回 {restored} 项。")
             _PHASE = "wait for the user to open exercise records"
-            print(f"第 {round_number} 轮。请在专用 Edge 窗口完成华为帐号验证并打开「运动记录」。")
+            print(f"第 {round_number} 轮。专用 Edge 会尝试打开「运动记录」。如果华为要求验证，请完成后打开该页面。")
             print("列表加载后回到此窗口按 Enter，登录凭据和 Cookie 将加密保存到本机。")
             capture_task = asyncio.create_task(
                 capture_from_context(context, timeout_seconds=180, start_url=TRAINING_CAMP_URL)
@@ -58,7 +68,7 @@ async def run(round_number: int) -> int:
 
     if captured:
         _PHASE = "save encrypted credentials"
-        CredentialStore().save(captured)
+        store.save(captured)
         print(f"已保存加密登录凭据和 {len(captured.browser_cookies)} 项华为浏览器 Cookie。")
         return 0
     print("本轮未通过：未观察到符合条件的目标请求；没有保存认证信息。")

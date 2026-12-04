@@ -26,6 +26,7 @@ def _cookie(name, *, domain="health.cloud.huawei.com", expires=-1, value="synthe
 class FakeContext:
     def __init__(self, stored_cookies):
         self.pages = [self]
+        self.first = self
         self.stored_cookies = stored_cookies
         self.added = []
         self.listener = None
@@ -38,13 +39,19 @@ class FakeContext:
         assert event == "response" and listener == self.listener
         self.listener = None
 
-    async def goto(self, url, *, wait_until):
+    async def goto(self, url, *, wait_until, timeout):
         assert url == TRAINING_CAMP_URL and wait_until == "domcontentloaded"
+        self.url = url
 
+    def get_by_text(self, text, *, exact):
+        assert text == "运动记录" and exact
+        return self
+
+    async def click(self, *, timeout):
         async def all_headers():
             return {"Authorization": "Bearer synthetic", "x-client-id": "test", "Cookie": "api=sample"}
 
-        request = SimpleNamespace(all_headers=all_headers, frame=SimpleNamespace(url=url))
+        request = SimpleNamespace(all_headers=all_headers, frame=SimpleNamespace(url=self.url))
         self.listener(SimpleNamespace(status=200, url=_ACTIVITY_URL, request=request))
 
     async def cookies(self, urls):
@@ -68,6 +75,7 @@ def test_accepts_only_exact_https_activity_endpoint():
     assert not is_target_request(
         "https://hihealthbase-drcn.things.dbankcloud.cn/healthrunninggroup/v1/healthRecords"
     )
+    assert not is_target_request(_ACTIVITY_URL.replace(".cn/", ".cn:8443/"))
 
 
 def test_checks_header_names_without_needing_values():
@@ -120,8 +128,9 @@ def test_restore_preserves_fresh_profile_cookies_and_skips_expired_or_unrelated_
     saved = (_cookie("session"), missing, _cookie("expired", expires=1),
              _cookie("other", domain="example.test"))
 
-    asyncio.run(restore_browser_cookies(context, saved))
+    restored = asyncio.run(restore_browser_cookies(context, saved))
 
+    assert restored == 1
     assert context.added == [missing]
 
 
